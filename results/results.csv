@@ -1,0 +1,45 @@
+model,location,task,settings,attempt,result,seconds,rounds
+Qwen4 4-bit,local,simple,low effort 32k,1,correct,40,5
+Qwen4 4-bit,local,simple,low effort 32k,2,correct,40,8
+Qwen4 4-bit,local,simple,low effort 32k,3,correct,34,7
+Qwen4 4-bit,local,simple,low effort 32k,4,correct,52,8
+Qwen4 4-bit,local,simple,low effort 32k,5,correct,53,9
+Qwen4 4-bit,local,harder,low effort 32k,1,16/16,344,16
+Qwen4 4-bit,local,harder,low effort 32k,2,16/16,329,10
+Qwen4 4-bit,local,harder,low effort 32k,3,16/16,648,19
+Qwen4 4-bit,local,harder,low effort 32k,4,16/16,401,16
+Qwen4 4-bit,local,harder,low effort 32k,5,16/16,148,11
+Qwen4 4-bit,local,harder,low effort 48k,1,16/16,582,20
+Qwen4 4-bit,local,harder,low effort 48k,2,16/16,741,20
+Qwen4 4-bit,local,harder,high effort 48k,1,16/16,307,17
+Qwen4 4-bit,local,harder,high effort 48k,2,16/16,694,14
+Qwen3.6 4-bit,local,simple,low effort 32k,1,correct,39,9
+Qwen3.6 4-bit,local,simple,low effort 32k,2,correct,32,8
+Qwen3.6 4-bit,local,simple,low effort 32k,3,correct,33,7
+Qwen3.6 4-bit,local,simple,low effort 32k,4,correct,35,8
+Qwen3.6 4-bit,local,simple,low effort 32k,5,correct,37,8
+Qwen3.6 4-bit,local,harder,low effort 32k,1,11/16,368,20
+Qwen3.6 4-bit,local,harder,low effort 32k,2,13/16,161,13
+Qwen3.6 4-bit,local,harder,low effort 32k,3,4/16,414,22
+Qwen3.6 4-bit,local,harder,low effort 32k,4,12/16,97,12
+Qwen3.6 4-bit,local,harder,low effort 32k,5,9/16,166,13
+Qwen4 3-bit,local,simple,low effort 32k,1,correct,50,13
+Qwen4 3-bit,local,simple,low effort 32k,2,wrong,183,18
+Qwen4 3-bit,local,simple,low effort 32k,3,wrong,69,16
+Qwen4 3-bit,local,simple,low effort 32k,4,wrong,832,32
+Qwen4 3-bit,local,simple,low effort 32k,5,stopped by hand,444,41
+Qwen4 3-bit,local,simple,repetition penalty 1.0,1,time cap,600,18
+Qwen4 3-bit,local,simple,repetition penalty 1.0,2,wrong,66,16
+Qwen4 3-bit,local,simple,repetition penalty 1.0,3,wrong,8,1
+Qwen4 3-bit,local,simple,repetition penalty 1.0,4,correct,57,17
+Qwen4 3-bit,local,simple,repetition penalty 1.0,5,time cap,601,31
+Claude Opus 5.6,cloud,simple,default,1,correct,9,3
+Claude Opus 5.6,cloud,simple,default,2,correct,14,4
+Claude Opus 5.6,cloud,simple,default,3,correct,12,3
+Claude Opus 5.6,cloud,simple,default,4,correct,15,4
+Claude Opus 5.6,cloud,simple,default,5,correct,12,3
+Claude Opus 5.6,cloud,harder,default,1,16/16,58,6
+Claude Opus 5.6,cloud,harder,default,2,16/16,56,5
+Claude Opus 5.6,cloud,harder,default,3,16/16,82,7
+Claude Opus 5.6,cloud,harder,default,4,16/16,84,8
+Claude Opus 5.6,cloud,harder,default,5,16/16,80,7

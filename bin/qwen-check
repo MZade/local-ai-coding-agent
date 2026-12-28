@@ -1,0 +1,39 @@
+#!/bin/zsh
+# Read-only check for engine updates, new Qwen models and MLX builds that fit this Mac.
+# Usage: qwen-check [search term] [max size in GB]     e.g. qwen-check Qwen3.6 24.5
+term="${1:-Qwen4}"; max="${2:-24.5}"
+hf=https://huggingface.co; raw=https://raw.githubusercontent.com/ml-explore/mlx-lm
+model=mlx-community/Qwen3.6-35B-A3B-4bit
+get() { curl -sfL -m 20 "$@"; }
+
+echo "== mlx-lm"
+echo "installed: $(uv tool list 2>/dev/null | awk '$1=="mlx-lm"{print $2}')"
+latest=$(get https://pypi.org/pypi/mlx-lm/json | jq -r .info.version)
+echo "latest release: ${latest:-lookup failed}"
+if [ -n "$latest" ]; then
+  get "$raw/v$latest/mlx_lm/server_v2/cli.py" >/dev/null && echo "  has server_v2: yes" || echo "  has server_v2: not found"
+  get "$raw/v$latest/mlx_lm/models/__init__.py" | grep -q qwen4_moe && echo "  has Qwen4: yes" || echo "  has Qwen4: not found"
+fi
+get https://api.github.com/repos/ml-explore/mlx-lm/pulls/2140 | jq -r '"Qwen4 pull request: \(if .merged then "merged" else .state end), updated \(.updated_at[0:10])"'
+
+echo "\n== llama.cpp"
+echo "installed: $(brew list --versions llama.cpp)"
+echo "latest in Homebrew: $(get https://formulae.brew.sh/api/formula/llama.cpp.json | jq -r .versions.stable)"
+
+echo "\n== installed models"
+have=$(awk '{print $1}' ~/.local/share/qwen-models/Qwen4-35B-A3B-UD-IQ4_XS/checksums.txt 2>/dev/null | sort)
+now=$(get "$hf/api/models/unsloth/Qwen4-35B-A3B-GGUF/tree/main/UD-IQ4_XS" | jq -r '.[]|select(.lfs)|.lfs.oid' | sort)
+if [ -z "$have" ] || [ -z "$now" ]; then echo "Qwen4: could not compare"
+elif [ "$have" = "$now" ]; then echo "Qwen4: up to date"; else echo "Qwen4: newer files are available"; fi
+have=$(cat ~/.cache/huggingface/hub/models--${model//\//--}/refs/main 2>/dev/null)
+now=$(get "$hf/api/models/$model" | jq -r .sha)
+if [ -z "$have" ] || [ -z "$now" ]; then echo "Qwen3.6: could not compare"
+elif [ "$have" = "$now" ]; then echo "Qwen3.6: up to date"; else echo "Qwen3.6: newer files are available"; fi
+
+echo "\n== newest official Qwen language models"
+get "$hf/api/models?author=Qwen&sort=createdAt&direction=-1&limit=60" |
+  jq -r '[.[]|select(.pipeline_tag=="text-generation" or .pipeline_tag=="image-text-to-text")][:8][]|"\(.createdAt[0:10])  \(.id)"'
+
+echo "\n== mlx-community builds matching '$term' (limit $max GB)"
+get "$hf/api/models?author=mlx-community&search=$term&sort=downloads&direction=-1&limit=25" | jq -r '.[].id' |
+  xargs -P 8 -I{} sh -c 'curl -sfL -m 20 "$1/api/models/$2/tree/main" | jq -r --arg m "$2" --argjson max "$3" "([.[].size]|add/1e9) as \$g | \"\(if \$g<=\$max then \"fits   \" else \"too big\" end) \(\$g*10|round/10) GB  \(\$m)\""' _ "$hf" {} "$max" | sort

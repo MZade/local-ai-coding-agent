@@ -1,0 +1,12 @@
+#!/bin/zsh
+# Stop the local Qwen server and free its memory. Leaves other programs alone.
+port="${QWEN_PORT:-8080}"
+pid=$(lsof -t -nP -iTCP:$port -sTCP:LISTEN | head -1)
+[ -n "$pid" ] || { echo "No server is running on port $port."; exit 0; }
+case "$(ps -o command= -p $pid)" in
+  *llama-server*|*mlx_lm.server_v2*) ;;
+  *) echo "Port $port is used by another program ($(ps -o comm= -p $pid)); not stopping it." >&2; exit 1 ;;
+esac
+kill $pid
+for i in {1..30}; do kill -0 $pid 2>/dev/null || { echo "Server stopped."; exit 0; }; sleep 1; done
+echo "The server is still shutting down (process $pid). To force it: kill -9 $pid" >&2; exit 1

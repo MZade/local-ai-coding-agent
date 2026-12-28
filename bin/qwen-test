@@ -1,0 +1,72 @@
+#!/bin/zsh
+# Give the local model the same small coding task several times and score it.
+# Each attempt runs until the model says it is done; the time cap only stops endless loops.
+# Usage: qwen-test [runs] [time cap in seconds]     e.g. qwen-test 5 1800
+runs="${1:-3}"; limit="${2:-1800}"; base=$(mktemp -d /tmp/qwen-test.XXXXXX); good=0
+task="The tests in test_slots.py fail. Fix slots.py so they pass, then add a function total_minutes(slots) to slots.py that returns the summed length of the merged slots, and add two tests for it. Run the tests with: python3 -m unittest"
+
+for i in {1..$runs}; do
+  dir="$base/run$i"; mkdir -p "$dir"; cd "$dir"; git init -q
+  cat > slots.py <<'PY'
+"""Merge overlapping time slots."""
+
+
+def merge_slots(slots):
+    """Return slots merged where they overlap or touch, sorted by start."""
+    result = []
+    for start, end in slots:
+        if result and start < result[-1][1]:
+            result[-1] = (result[-1][0], end)
+        else:
+            result.append((start, end))
+    return result
+PY
+  cat > test_slots.py <<'PY'
+import unittest
+from slots import merge_slots
+
+
+class T(unittest.TestCase):
+    def test_overlap(self):
+        self.assertEqual(merge_slots([(1, 3), (2, 5)]), [(1, 5)])
+
+    def test_touching(self):
+        self.assertEqual(merge_slots([(1, 3), (3, 5)]), [(1, 5)])
+
+    def test_unsorted(self):
+        self.assertEqual(merge_slots([(4, 6), (1, 2)]), [(1, 2), (4, 6)])
+
+    def test_contained(self):
+        self.assertEqual(merge_slots([(1, 10), (2, 3)]), [(1, 10)])
+
+
+if __name__ == "__main__":
+    unittest.main()
+PY
+  t=$SECONDS
+  perl -e 'alarm shift; exec @ARGV' "$limit" claude-local -p "$task" --permission-mode acceptEdits \
+    --allowedTools "Bash(python3 *)" --output-format stream-json --verbose </dev/null >"$base/run$i.jsonl" 2>"$base/run$i.err" &
+  pid=$!
+  # Stop at the final answer; a command the model left running must not hold up the test.
+  while kill -0 $pid 2>/dev/null && ! grep -q '[{,]"type":"result"[,}]' "$base/run$i.jsonl"; do sleep 1; done
+  used=$((SECONDS - t)); sleep 2; pkill -P $pid 2>/dev/null; kill $pid 2>/dev/null; wait $pid 2>/dev/null
+  out=$(python3 -m unittest 2>&1); tests=$(echo "$out" | awk '/^Ran/{print $2}')
+  echo "$out" | tail -1 | grep -q '^OK' && own=pass || own=fail
+  check=$(python3 - 2>/dev/null <<'PY'
+from slots import merge_slots, total_minutes
+a = [(5, 6), (1, 10), (12, 15), (15, 16)]
+ok = merge_slots(a) == [(1, 10), (12, 16)] and total_minutes(a) == 13
+ok = ok and merge_slots([]) == [] and total_minutes([]) == 0
+ok = ok and a == [(5, 6), (1, 10), (12, 15), (15, 16)]
+print("pass" if ok else "fail")
+PY
+)
+  log="$base/run$i.jsonl"
+  rounds=$(jq -r 'select(.type=="assistant")|.message.id' "$log" 2>/dev/null | sort -u | grep -c .)
+  tries=$(jq -r 'select(.type=="assistant")|.message.content[]|select(.type=="tool_use")|.input.command//empty|gsub("\n";" ")' "$log" 2>/dev/null | grep -c unittest)
+  ended=$(jq -r 'select(.type=="result")|if .is_error then "error" else "finished" end' "$log" 2>/dev/null | tail -1)
+  score=FAIL
+  [ "$own" = pass ] && [ "${tests:-0}" -ge 6 ] && [ "$check" = pass ] && { score=PASS; good=$((good + 1)); }
+  echo "run $i: $score  ended=${ended:-time cap}  time=${used}s  rounds=$rounds  test runs=$tries  tests=$own (${tests:-0} found)  hidden check=${check:-fail}"
+done
+echo "fully correct: $good of $runs   (files and transcripts: $base)"

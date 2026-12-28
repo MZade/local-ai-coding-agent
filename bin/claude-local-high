@@ -1,0 +1,4 @@
+#!/bin/zsh
+# Claude Code on the local Qwen server with high effort: harder tasks.
+export QWEN_EFFORT=high QWEN_MAX_OUTPUT=8192
+exec ~/.local/bin/claude-local "$@"

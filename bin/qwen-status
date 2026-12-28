@@ -1,0 +1,13 @@
+#!/bin/zsh
+# Show whether a local Qwen server is running, and which model it serves.
+port="${QWEN_PORT:-8080}"
+pid=$(lsof -t -nP -iTCP:$port -sTCP:LISTEN | head -1)
+[ -n "$pid" ] || { echo "No server is running on port $port."; exit 1; }
+case "$(ps -o command= -p $pid)" in
+  *llama-server*Qwen4*) name="Qwen4 (qwen-server)" ;;
+  *mlx_lm.server_v2*Qwen3.6*) name="Qwen3.6 (qwen-server-light)" ;;
+  *llama-server*|*mlx_lm.server_v2*) name="another local model" ;;
+  *) echo "Port $port is used by another program: $(ps -o comm= -p $pid)"; exit 1 ;;
+esac
+curl -sf -m 5 "http://127.0.0.1:$port/health" >/dev/null && state="ready" || state="not ready (still loading, or stuck)"
+echo "$name: $state. Port $port, process $pid, running for $(ps -o etime= -p $pid | tr -d ' ')."

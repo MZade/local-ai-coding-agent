@@ -1,0 +1,43 @@
+#!/bin/zsh
+# Claude Code on the local Qwen server, with its own config folder.
+# Starts the server first if none is running: qwen-server, or the one named in QWEN_SERVER.
+port="${QWEN_PORT:-8080}"; server="${QWEN_SERVER:-qwen-server}"; log="$HOME/.claude-local/qwen-server.log"
+healthy() { curl -sf -m 5 "http://127.0.0.1:$port/health" >/dev/null; }
+started() { pgrep -f "(llama-server|mlx_lm.server_v2).*--port $port" >/dev/null; }
+if ! healthy; then
+  if started; then
+    echo "A Qwen server is still loading; waiting for it..." >&2
+  else
+    echo "No Qwen server is running; starting $server..." >&2
+    mkdir -p "${log:h}"
+    # Its own session, so that it keeps running when Claude Code or this terminal closes.
+    perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or exit 127' "$server" </dev/null >"$log" 2>&1 &
+    pid=$!
+  fi
+  for i in {1..120}; do
+    healthy && break
+    [ -n "$pid" ] && ! kill -0 $pid 2>/dev/null && break
+    sleep 1
+  done
+  healthy || { echo "The Qwen server did not become ready. Last lines of $log:" >&2; tail -5 "$log" >&2; exit 1; }
+  echo "Qwen server is ready. It keeps running after you leave; stop it with qwen-stop." >&2
+fi
+unset ANTHROPIC_API_KEY
+export CLAUDE_CONFIG_DIR="$HOME/.claude-local"
+export ANTHROPIC_BASE_URL="http://127.0.0.1:$port"
+export ANTHROPIC_AUTH_TOKEN=local
+export ANTHROPIC_MODEL=qwen-local
+export ANTHROPIC_DEFAULT_HAIKU_MODEL=qwen-local
+export ANTHROPIC_DEFAULT_SONNET_MODEL=qwen-local
+export ANTHROPIC_DEFAULT_OPUS_MODEL=qwen-local
+export CLAUDE_CODE_SUBAGENT_MODEL=qwen-local
+export CLAUDE_CODE_MAX_CONTEXT_TOKENS="${QWEN_CONTEXT:-49152}"
+export CLAUDE_CODE_MAX_OUTPUT_TOKENS="${QWEN_MAX_OUTPUT:-8192}"
+export CLAUDE_CODE_EFFORT_LEVEL="${QWEN_EFFORT:-low}"
+export CLAUDE_CODE_DISABLE_STRUCTURED_OUTPUTS=1
+export CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1
+export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1
+export CLAUDE_CODE_SIMPLE_SYSTEM_PROMPT=1
+export CLAUDE_STREAM_IDLE_TIMEOUT_MS=1800000
+export API_TIMEOUT_MS=1800000
+exec claude --strict-mcp-config --tools "${QWEN_TOOLS:-Bash,Read,Edit,Write,Glob,Grep}" "$@"

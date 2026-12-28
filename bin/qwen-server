@@ -1,0 +1,11 @@
+#!/bin/zsh
+# Serve Qwen4-35B-A3B (4-bit) with llama.cpp, on this Mac only. The 11.5 GB lookup table stays on the SSD.
+port="${QWEN_PORT:-8080}"
+lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null && { echo "Port $port is in use; stop the running server first." >&2; exit 1; }
+model=~/.local/share/qwen-models/Qwen4-35B-A3B-UD-IQ4_XS/Qwen4-35B-A3B-UD-IQ4_XS-00001-of-00002.gguf
+[ -f "$model" ] || { echo "Model file not found: $model" >&2; exit 1; }
+exec llama-server --model "$model" --alias qwen-local \
+  --host 127.0.0.1 --port "$port" \
+  --load-mode mmap --lazy-mode on -ot per_layer_token_embd=CPU \
+  --ctx-size "${QWEN_CONTEXT:-49152}" --parallel 1 --cache-ram 512 \
+  --temp 0.6 --top-p 0.95 --top-k 20 "$@"

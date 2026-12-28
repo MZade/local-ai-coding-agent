@@ -1,0 +1,14 @@
+#!/bin/zsh
+# Serve Qwen3.6-35B-A3B (4-bit) with mlx-lm, on this Mac only. Faster, for simpler tasks.
+port="${QWEN_PORT:-8080}"
+lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null && { echo "Port $port is in use; stop the running server first." >&2; exit 1; }
+exec mlx_lm.server_v2 \
+  --model mlx-community/Qwen3.6-35B-A3B-4bit \
+  --host 127.0.0.1 --port "$port" \
+  --max-tokens 4096 \
+  --temp 0.6 \
+  --decode-concurrency 1 \
+  --prefill-step-size 256 \
+  --prompt-cache-size 2 \
+  --prompt-cache-bytes 1GB \
+  --cache-limit 256MB "$@"
