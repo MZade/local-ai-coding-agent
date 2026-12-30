@@ -1,0 +1,20 @@
+#!/bin/zsh
+# claude-local inside a macOS network block: the agent and every command it starts can reach this Mac only.
+# Usage: claude-offline [claude options]        claude-offline --run <command>   run any command inside the block
+# It can still talk to other programs on this Mac, and those may have internet access of their own.
+block='(version 1)
+(allow default)
+(deny network-outbound)
+(allow network-outbound (remote ip "localhost:*"))
+(allow network-outbound (remote unix-socket))
+(deny network-outbound (literal "/private/var/run/mDNSResponder"))'
+unset HTTPS_PROXY HTTP_PROXY ALL_PROXY https_proxy http_proxy all_proxy   # a proxy on this Mac would be a way out
+command -v sandbox-exec >/dev/null || { echo "sandbox-exec is not available, so the network cannot be blocked." >&2; exit 1; }
+sandbox-exec -p "$block" /usr/bin/true || { echo "The network block does not work here. Not starting." >&2; exit 1; }
+# 1.1.1.1 is a public server; the connection must fail.
+if sandbox-exec -p "$block" /usr/bin/nc -z -G 3 1.1.1.1 443 2>/dev/null; then
+  echo "The network block did not stop a test connection. Not starting." >&2; exit 1
+fi
+if [ "$1" = --run ]; then shift; exec sandbox-exec -p "$block" "$@"; fi
+echo "Network blocked for the agent: only this Mac can be reached." >&2
+exec sandbox-exec -p "$block" claude-local "$@"

@@ -1,0 +1,7 @@
+setup,mode,claude_code_itself_tried,agent_command_reached_internet,claude_code_version,note
+only the model address changed,accept edits,api.anthropic.com,yes,2.1.358,
+only the model address changed,interactive start,api.anthropic.com raw.githubusercontent.com,not tested,2.1.358,measured up to the folder trust question
+claude-local,accept edits,nothing,yes,2.1.358,
+claude-local,auto,nothing,yes,2.1.358,safety review went to the local model
+claude-local,interactive start,nothing,not tested,2.1.358,measured up to the folder trust question
+claude-offline,accept edits,nothing,no,2.1.358,

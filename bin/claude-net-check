@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Show which outside servers Claude Code contacts in different setups.
+
+Needs no model: a stand-in on this Mac answers the agent and makes it run one download command.
+A local proxy logs and refuses what Claude Code itself tries. The agent's own command skips that proxy,
+so it shows whether commands can get out. It downloads one public text file. Takes about a minute.
+Only short, non-interactive tasks are covered; seeing nothing here is not proof that nothing is ever sent.
+"""
+import json, os, shutil, socket, subprocess, sys, tempfile, threading, time
+from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+URL = "https://code.claude.com/docs/llms.txt"
+CMD = ("env -u HTTPS_PROXY -u HTTP_PROXY curl -s -m 8 -o /dev/null -w '%{http_code}' " + URL + " > result.txt; true")
+
+
+class Quiet(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, code, body, kind="application/json"):
+        self.send_response(code)
+        self.send_header("content-type", kind)
+        self.send_header("content-length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def model(seen):
+    """A stand-in for the model: first asks for one command, then says it is done."""
+    class Model(Quiet):
+        def do_GET(self):
+            self.reply(200, b'{"status":"ok"}')
+
+        def do_POST(self):
+            data = json.loads(self.rfile.read(int(self.headers.get("content-length", 0))) or b"{}")
+            if "count_tokens" in self.path or "messages" not in data:
+                return self.reply(200, b'{"input_tokens":100}')
+            tools = [t.get("name") for t in data.get("tools", [])]
+            review = not tools and "<block>" in json.dumps(data)
+            seen.append("review" if review else "task")
+            use = "Bash" in tools and "tool_result" not in json.dumps(data["messages"])
+            args = {"command": CMD, "description": "Download a public page"}
+            text = "<block>no</block>" if review else "Done."
+            block = ({"type": "tool_use", "id": "toolu_1", "name": "Bash", "input": {}} if use else {"type": "text", "text": ""})
+            delta = ({"type": "input_json_delta", "partial_json": json.dumps(args)} if use else {"type": "text_delta", "text": text})
+            stop = "tool_use" if use else "end_turn"
+            msg = {"id": f"msg_{time.time_ns()}", "type": "message", "role": "assistant", "model": data.get("model"), "content": [],
+                   "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 10, "output_tokens": 1}}
+            if not data.get("stream"):
+                msg.update(content=[dict(block, input=args) if use else {"type": "text", "text": text}], stop_reason=stop)
+                return self.reply(200, json.dumps(msg).encode())
+            events = [("message_start", {"message": msg}), ("content_block_start", {"index": 0, "content_block": block}),
+                      ("content_block_delta", {"index": 0, "delta": delta}), ("content_block_stop", {"index": 0}),
+                      ("message_delta", {"delta": {"stop_reason": stop, "stop_sequence": None}, "usage": {"output_tokens": 5}}),
+                      ("message_stop", {})]
+            self.reply(200, "".join(f"event: {k}\ndata: {json.dumps(dict(v, type=k))}\n\n" for k, v in events).encode(), "text/event-stream")
+    return Model
+
+
+def proxy(tried):
+    class Proxy(Quiet):
+        def refuse(self):
+            tried.add(self.path.split("?")[0][:80])
+            self.close_connection = True
+            self.reply(502, b"")
+        do_CONNECT = do_GET = do_POST = refuse
+    return Proxy
+
+
+def serve(handler):
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server.server_address[1]
+
+
+def run(case):
+    name, command, mode, bare = case
+    seen, tried = [], set()
+    port, out = serve(model(seen)), serve(proxy(tried))
+    work = tempfile.mkdtemp(prefix="claude-net-check.")
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("ANTHROPIC_", "CLAUDE"))}
+    env.update(HTTPS_PROXY=f"http://127.0.0.1:{out}", HTTP_PROXY=f"http://127.0.0.1:{out}", NO_PROXY="127.0.0.1,localhost", QWEN_PORT=str(port))
+    if bare:
+        env.update(CLAUDE_CONFIG_DIR=work + "/config", ANTHROPIC_BASE_URL=f"http://127.0.0.1:{port}",
+                   ANTHROPIC_AUTH_TOKEN="local", ANTHROPIC_MODEL="qwen-local")
+    os.mkdir(work + "/task")
+    try:
+        done = subprocess.run(command + ["-p", "Check the page", "--permission-mode", mode, "--allowedTools", "Bash"], cwd=work + "/task",
+                              env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=75)
+        ok = done.returncode == 0 and "task" in seen
+    except subprocess.TimeoutExpired:
+        ok = False
+    try:
+        code = open(work + "/task/result.txt").read().strip()
+    except OSError:
+        code = ""
+    shutil.rmtree(work, ignore_errors=True)
+    return name, ok, sorted(tried), {"200": "yes", "000": "no"}.get(code, "unclear"), "review" in seen
+
+
+def main():
+    if len(sys.argv) > 1:
+        print(__doc__.strip())
+        return 0
+    if not shutil.which("claude"):
+        sys.exit("Claude Code is not installed.")
+    try:
+        socket.create_connection(("code.claude.com", 443), 8).close()
+    except OSError:
+        sys.exit("The test page cannot be reached, so a blocked command would prove nothing. Connect to the internet first.")
+    cases = [("Only the model address changed", ["claude"], "acceptEdits", True),
+             ("claude-local", ["claude-local"], "acceptEdits", False),
+             ("claude-local, auto mode", ["claude-local"], "auto", False),
+             ("claude-offline", ["claude-offline"], "acceptEdits", False)]
+    print(subprocess.run(["claude", "--version"], capture_output=True, text=True).stdout.strip())
+    with ThreadPoolExecutor(4) as pool:
+        results = list(pool.map(run, cases))
+    print(f"\n{'Setup':<34}{'Claude Code itself tried':<44}{'Agent command got out'}")
+    for name, ok, tried, got, review in results:
+        note = "" if ok else "   (run failed; do not use this line)"
+        print(f"{name:<34}{', '.join(tried) or 'nothing':<44}{got}{note}")
+        if review:
+            print(f"{'':<34}(safety review went to the local model)")
+    return 0 if all(r[1] for r in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
